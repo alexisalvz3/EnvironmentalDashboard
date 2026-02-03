@@ -1,17 +1,23 @@
 #include "CircularBuffer.hpp"
 #include <iostream>
-#include <ostream>
 #include <format>
-#include <fstream>
-#include <sstream>
 
 template <typename T, size_t N>
 class SensorProcessor
 {
+
     // 1. Ensure the buffer isn't empty
     static_assert(N > 0, "SensorProcessor must have a buffer size greater than 0!");
     // 2. Ensure we only use numeric types (prevents from someone using a string)
     static_assert(std::is_arithmetic<T>::value, "SensorProcessor only works with numbers!");
+
+    // Using an enum class for type-safe states
+    enum class SystemState
+    {
+        OK,
+        WARNING,
+        CRITICAL
+    };
 
 private:
     EmbeddedProject::CircularBuffer<T, N> tempSensor;
@@ -22,13 +28,6 @@ private:
     const T CRITICAL_THRESHOLD;
 
 public:
-    // Using an enum class for type-safe states
-    enum class SystemState
-    {
-        OK,
-        WARNING,
-        CRITICAL
-    };
     SensorProcessor(T upper, T lower, T critical)
         : UPPER_THRESHOLD(upper), LOWER_THRESHOLD(lower), CRITICAL_THRESHOLD(critical) {}
 
@@ -43,31 +42,27 @@ public:
         }
     }
 
-    void update(T newReading, std::ostream &logStream = std::cout, int minuteCount = 0)
+    SystemState update(T newReading)
     {
+
         // HIGH PRIORITY CHECK: Raw Reading (ignore the buffer)
         if (newReading > CRITICAL_THRESHOLD)
         {
             if (currentState != SystemState::CRITICAL)
             {
                 currentState = SystemState::CRITICAL;
+                return currentState;
             }
         }
         // 2. If we are in CRITICAL (old or new), LOCK the system
         if (currentState == SystemState::CRITICAL)
         {
-            logStream << "!!! SYSTEM LOCKED: CRITICAL STATE !!!" << std::endl;
-            return;
+            return currentState;
         }
         // 1. Push new reading to our buffer
         tempSensor.push(newReading);
         // 2. Get smoothed Average of our buffer
         std::optional<float> currentAvgTemp = tempSensor.getAverage();
-        // Create a formatted string (use ostringstream for portability)
-        std::ostringstream oss;
-        oss << "Minute " << minuteCount << " | Sensor: " << newReading << " | Avg: " << (currentAvgTemp.has_value() ? currentAvgTemp.value() : 0.0f) << " C\n";
-        std::string iteration = oss.str();
-        logStream << iteration;
 
         // unwrapping avgtemp because its optional and may return a null value
         // only perform logic if we have actual data
@@ -81,7 +76,7 @@ public:
                 if (avg > UPPER_THRESHOLD)
                 {
                     currentState = SystemState::WARNING;
-                    logStream << "[OK -> WARNING] Current Avg: " << (currentAvgTemp.has_value() ? currentAvgTemp.value() : 0.0f) << "F. Turning AC ON." << std::endl;
+                    return currentState;
                 }
                 break;
 
@@ -89,17 +84,20 @@ public:
                 if (avg < LOWER_THRESHOLD)
                 {
                     currentState = SystemState::OK;
-                    logStream << "[WARNING -> OK] Current Avg: " << (currentAvgTemp.has_value() ? currentAvgTemp.value() : 0.0f) << "F. Room cooled. Turning AC OFF." << std::endl;
+                    return currentState;
                 }
+                break;
+            case SystemState::CRITICAL:
+                // Handled by early return at top of function
                 break;
             }
         }
+        return currentState;
     }
 
-    SystemState getState()
-    {
-        return SensorProcessor::currentState;
-    }
+    bool isOK() const { return currentState == SystemState::OK; }
+    bool isWarning() const { return currentState == SystemState::WARNING; }
+    bool isCritical() const { return currentState == SystemState::CRITICAL; }
 
     std::optional<float> getAverage() const { return tempSensor.getAverage(); }
 };
