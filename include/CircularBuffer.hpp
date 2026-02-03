@@ -3,19 +3,22 @@
 
 #include <array>
 #include <cstdint>
-#include <iostream>
+#include <numeric>
+#include <optional>
 
-using namespace std;
-
+/*
+THIS FILE HANDLES 'DATA STORAGE'. THINK OF Sensor_Processor AS HANDLING 'DATA INTERPRETATION
+(IS IT TOO HOT? IS THE HUMIDITY EXTREME OR DANGEROUS?).
+*/
 namespace EmbeddedProject
 {
     template <typename T, size_t Size>
     class CircularBuffer
     {
     private:
-        array<T, Size> buffer;
-        int head = 0;
-        int tail = 0;
+        std::array<T, Size> buffer{};
+        size_t head = 0;
+        size_t tail = 0;
         size_t count = 0;
         T runningSum = 0;
 
@@ -67,11 +70,12 @@ namespace EmbeddedProject
         }
 
         // O(1) average calculation using the maintained running sum
-        float getAverage() const
+        // std::optional<float> says: "I might give you a float, or I might give you nothing (nullopt)."
+        std::optional<float> getAverage() const
         {
             if (count == 0)
-                return 0.0f;
-            return static_cast<float>(runningSum) / count;
+                return std::nullopt;
+            return static_cast<float>(runningSum) / static_cast<float>(count);
         }
 
         void clear()
